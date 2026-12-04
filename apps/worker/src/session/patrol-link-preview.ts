@@ -9,6 +9,9 @@ const LARGE_PREVIEW_TIMEOUT_MS = 6_000;
 const THUMBNAIL_UPLOAD_TIMEOUT_MS = 3_000;
 const MAX_HTML_BYTES = 128 * 1024;
 const MAX_SOURCE_BYTES = 2 * 1024 * 1024;
+const PUBLIC_R2_HOST = /^pub-[a-f0-9]{32}\.r2\.dev$/;
+const LOCAL_PHOTO_PATH = /^\/storage\/\d+\/[^/\\%]+\.(?:jpe?g|png|webp)$/i;
+const R2_PHOTO_PATH = /^\/\d+\/[^/\\%]+\.(?:jpe?g|png|webp)$/i;
 const HTML_ENTITIES: Readonly<Record<string, string>> = {
   "&amp;": "&",
   "&quot;": '"',
@@ -35,15 +38,31 @@ function signedUrl(value: string): URL | null {
 }
 
 function reportPhotoUrl(value: string, report: URL): URL | null {
-  if (!value || value.length > 2048) return null;
+  if (!value || value.length > 2048 || /[\\?#\p{Cc}]/u.test(value)) return null;
+  // URL parsing drops dot segments and empty userinfo.
+  const reference = value.replace(/^https:/i, "");
+  if (/(?:^|\/)(?:\.|%2e){1,2}(?=\/|$)/i.test(reference) || /^\/{2,}[^/]*@/.test(reference)) {
+    return null;
+  }
   const photo = URL.parse(value, report.href);
-  if (!photo || photo.protocol !== "https:" || photo.port || photo.username || photo.password || photo.search || photo.hash) {
+  if (!photo || photo.protocol !== "https:" || photo.port || photo.username || photo.password
+    || /%(?:2f|5c)/i.test(photo.pathname)) {
+    return null;
+  }
+
+  let path: string;
+  try {
+    path = decodeURIComponent(photo.pathname);
+  } catch {
     return null;
   }
   // Spatie's public disk may serve photos from the ERP sibling hostname.
   const erpHost = report.hostname.startsWith("patrol.") ? "erp." + report.hostname.slice("patrol.".length) : null;
-  if (photo.hostname !== report.hostname && photo.hostname !== erpHost) return null;
-  return /^\/storage\/\d+\/[^/\\%]+\.(?:jpe?g|png|webp)$/i.test(decodeURIComponent(photo.pathname)) ? photo : null;
+  if ((photo.hostname === report.hostname || photo.hostname === erpHost) && LOCAL_PHOTO_PATH.test(path)) return photo;
+
+  // The authorized report HTML selects the bucket. The hostname format alone
+  // does not establish that the bucket belongs to the company.
+  return PUBLIC_R2_HOST.test(photo.hostname) && R2_PHOTO_PATH.test(path) ? photo : null;
 }
 
 async function readPreviewBytes(response: Response, mime: RegExp, limit: number): Promise<ArrayBuffer | null> {

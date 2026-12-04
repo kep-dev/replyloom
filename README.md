@@ -121,16 +121,25 @@ Then, before the first deploy:
 
 Both scripts are idempotent. [DEPLOY.md](./DEPLOY.md) covers every step by hand, plus multiple environments, backups, custom domains and monitoring.
 
-Patrol link previews are optional: set the engine's `PATROL_LINK_PREVIEW_HOSTS`
-to a comma-separated allowlist of report hostnames (empty disables them). The
-engine reads signed `/result/{id}` pages and their first public patrol photo;
-no ERP change or Cloudflare Images binding is required. Photon WebAssembly
-creates JPEGs at up to 320 and 800 pixels, preserving aspect ratio and EXIF
-orientation. Inputs are limited to 2 MiB and four million pixels; outputs to
-64 and 256 KiB. Preview failures fall back to the original text and link.
-Benchmark the complete engine bundle before rollout: image decoding shares
-memory and CPU with the WhatsApp session, and the input ceiling alone does
-not guarantee a suitable memory margin for a live session.
+Set the engine's `PATROL_LINK_PREVIEW_HOSTS` to a comma-separated allowlist of
+report hostnames to enable patrol link previews. An empty list disables them.
+The engine reads the first `button.photo-button[data-photo-url]` photo URL from
+the successfully retrieved signed `/result/{id}` page. Local VPS photos use
+`/storage/{numeric_media_id}/{filename}` on the report host or its ERP sibling.
+Public Cloudflare R2 photos use
+`https://pub-{32 hex characters}.r2.dev/{numeric_media_id}/{filename}`.
+Replyloom supports that R2 hostname format and trusts the authorized report
+HTML to select a photo from that class of public hosts. The format check
+provides no proof of company ownership of a bucket. Companies can use both
+storage formats and change buckets without adding configuration or credentials.
+
+Photon WebAssembly creates JPEGs at up to 320 and 800 pixels, preserving
+aspect ratio and EXIF orientation. Inputs are limited to 2 MiB and four
+million pixels. Outputs are limited to 64 and 256 KiB. An unavailable large
+thumbnail falls back to a compact preview. Other preview failures fall back
+to the original text and link. Benchmark the complete engine bundle before
+rollout to measure the memory and CPU shared by image decoding and the
+WhatsApp session.
 
 ## Known limitations
 
